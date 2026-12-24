@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeRate, streaks } from "./stats.ts";
+import { checkAccess, mergeRate, streaks, summarize, type YearData } from "./stats.ts";
 
 describe("mergeRate", () => {
   it("divides merged PRs by merged plus closed-unmerged PRs", () => {
@@ -73,5 +73,58 @@ describe("streaks", () => {
   it("keeps the higher count when a duplicate date disagrees", () => {
     const days = [day("2025-12-31", 1), day("2025-12-31", 0), day("2026-01-01", 1)];
     expect(streaks(days)).toEqual({ current: 2, longest: 2 });
+  });
+});
+
+const year = (overrides: Partial<YearData>): YearData => ({
+  year: 2026,
+  commits: 0,
+  reviews: 0,
+  restricted: 0,
+  repositoryIds: [],
+  days: [],
+  ...overrides,
+});
+
+describe("summarize", () => {
+  it("sums commits and reviews over all years", () => {
+    const years = [year({ year: 2025, commits: 10, reviews: 4 }), year({ commits: 5, reviews: 1 })];
+    expect(summarize(years)).toMatchObject({ commits: 15, reviews: 5 });
+  });
+
+  it("counts each repository once across years", () => {
+    const years = [
+      year({ year: 2025, repositoryIds: ["R_a", "R_b"] }),
+      year({ repositoryIds: ["R_b", "R_c"] }),
+    ];
+    expect(summarize(years).repositories).toBe(3);
+  });
+
+  it("computes the streak over the days of all years", () => {
+    const years = [
+      year({ year: 2025, days: [day("2025-12-31", 1)] }),
+      year({ days: [day("2026-01-01", 1), day("2026-01-02", 1)] }),
+    ];
+    expect(summarize(years).streak).toEqual({ current: 3, longest: 3 });
+  });
+});
+
+describe("checkAccess", () => {
+  it("accepts years with no restricted contributions", () => {
+    expect(() => checkAccess([year({ restricted: 0 })], {})).not.toThrow();
+  });
+
+  it("accepts a restricted count within the year's baseline", () => {
+    expect(() => checkAccess([year({ year: 2024, restricted: 3 })], { 2024: 3 })).not.toThrow();
+  });
+
+  it("rejects a restricted count above the year's baseline", () => {
+    expect(() => checkAccess([year({ year: 2024, restricted: 4 })], { 2024: 3 })).toThrow(
+      "Token cannot read all private contributions for 2024",
+    );
+  });
+
+  it("treats a year without a baseline as 0 allowed", () => {
+    expect(() => checkAccess([year({ restricted: 1 })], { 2024: 5 })).toThrow("for 2026");
   });
 });
