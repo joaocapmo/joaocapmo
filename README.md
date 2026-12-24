@@ -1,6 +1,6 @@
 <div align="center">
 
-### Open-source work at @joaocarmo
+### Open-source work at [@joaocarmo]
 
 ☕ coffee · 🍺 beer · 🧠 pub quizzes<br>
 🏃 running · 📷 photography · 🎸 rock music<br>
@@ -12,3 +12,7 @@
 </picture>
 
 </div>
+
+<!-- References -->
+
+[@joaocarmo]: https://github.com/joaocarmo
