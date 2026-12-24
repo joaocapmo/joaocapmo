@@ -25,7 +25,12 @@ const isWeekday = (date: string) => {
  */
 export function streaks(days: ContributionDay[]): Streaks {
   // Year queries overlap on their boundary day, so the same date can arrive twice.
-  const byDate = [...new Map(days.map((day) => [day.date, day.contributionCount]))];
+  // Keep the highest count: the query whose range covers less of that day reports fewer.
+  const counts = new Map<string, number>();
+  for (const { date, contributionCount } of days) {
+    counts.set(date, Math.max(counts.get(date) ?? 0, contributionCount));
+  }
+  const byDate = [...counts];
   byDate.sort(([a], [b]) => a.localeCompare(b));
   const weekdays = byDate.filter(([date]) => isWeekday(date));
   const lastWeekday = weekdays.at(-1);

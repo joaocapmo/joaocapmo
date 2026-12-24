@@ -69,4 +69,9 @@ describe("streaks", () => {
     ];
     expect(streaks(days)).toEqual({ current: 1, longest: 3 });
   });
+
+  it("keeps the higher count when a duplicate date disagrees", () => {
+    const days = [day("2025-12-31", 1), day("2025-12-31", 0), day("2026-01-01", 1)];
+    expect(streaks(days)).toEqual({ current: 2, longest: 2 });
+  });
 });
