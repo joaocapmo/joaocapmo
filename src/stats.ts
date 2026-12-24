@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 /** Share of finished PRs that were merged. Open PRs are not counted. */
 export function mergeRate(merged: number, closedUnmerged: number): number {
   const finished = merged + closedUnmerged;
@@ -88,4 +90,9 @@ export function checkAccess(
       throw new Error(`Token cannot read all private contributions for ${year}`);
     }
   }
+}
+
+/** Stable, anonymous repository identifier. Only someone with the secret can link it to a repository. */
+export function repoKey(secret: string, repositoryId: string): string {
+  return createHmac("sha256", secret).update(repositoryId).digest("hex").slice(0, 12);
 }
