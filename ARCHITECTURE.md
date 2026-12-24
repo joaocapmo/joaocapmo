@@ -26,6 +26,6 @@ Update this list when you add a file.
 ## Cross-cutting concerns
 
 - **Token:** a read-only, fine-grained token for the Capmo organisation. It lives in the `stats` environment, which only `main` can use.
-- **Access check:** if the token cannot read some private work, GitHub reports it in `restrictedContributionsCount`. The run fails when that count is above the allowed baseline for any year.
+- **Access check:** if the token cannot read some private work, GitHub reports it in `restrictedContributionsCount`. The run fails when that count is above the allowed baseline for any year. GitHub reports a count above 0 only when the profile setting "Include private contributions on my profile" is on. Keep it on: with it off, the check always passes.
 - **Schedule:** weekdays at 06h17min UTC. GitHub turns off scheduled workflows in public repositories after 60 days without activity, so each run re-enables its own workflow.
 - **Actions lockfile:** every action resolves to the commit recorded in `actions.lock`. CI verifies it.
