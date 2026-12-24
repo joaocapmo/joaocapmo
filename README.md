@@ -1,7 +1,6 @@
 <div align="center">
 
-Senior Software Engineer at @capmo, building construction software.<br>
-Open-source work at @joaocarmo.
+### Open-source work at @joaocarmo
 
 ☕ coffee · 🍺 beer · 🧠 pub quizzes<br>
 🏃 running · 📷 photography · 🎸 rock music<br>
