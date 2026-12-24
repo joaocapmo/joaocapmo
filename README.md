@@ -1,13 +1,15 @@
-## Hi, I'm João
+<div align="center">
 
-Senior Software Engineer at @capmo, building construction software.
+Senior Software Engineer at @capmo, building construction software.<br>
 Open-source work at @joaocarmo.
 
-🍺 beer · ☕ coffee · 🧠 pub quizzes · 🏃 running · 📷 photography · 🔬 science · 🌌 Star Wars · 🦸 Marvel
+☕ coffee · 🍺 beer · 🧠 pub quizzes<br>
+🏃 running · 📷 photography · 🎸 rock music<br>
+🔬 science · 🌌 Star Wars · 🦸 Marvel
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/joaocapmo/joaocapmo/output/stats-dark.svg">
-    <img alt="GitHub stats: PRs opened, reviews, commits and weekday streak" src="https://raw.githubusercontent.com/joaocapmo/joaocapmo/output/stats-light.svg">
-  </picture>
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/joaocapmo/joaocapmo/output/stats-dark.svg">
+  <img alt="GitHub stats: PRs opened, reviews, commits and weekday streak" src="https://raw.githubusercontent.com/joaocapmo/joaocapmo/output/stats-light.svg">
+</picture>
+
+</div>
