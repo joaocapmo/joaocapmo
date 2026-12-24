@@ -3,6 +3,8 @@
 Senior Software Engineer at @capmo, building construction software.
 Open-source work at @joaocarmo.
 
+🍺 beer · ☕ coffee · 🧠 pub quizzes · 🏃 running · 🔬 science · 🌌 Star Wars · 🦸 Marvel
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/joaocapmo/joaocapmo/output/stats-dark.svg">
