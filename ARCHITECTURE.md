@@ -24,7 +24,7 @@ Update this list when you add a file.
 - **No runtime dependencies.** Node runs the `.ts` files directly. The stats workflow skips `npm ci`, so no package code runs next to the secrets.
 - **Only safe errors reach the output.** Known failures throw `PublicError` with fixed text. Entry points replace any other error with a generic message, because the Actions logs are public.
 - **History is append-only.** If `stats.json` is missing or invalid, the run fails and writes nothing.
-- **Totals never go down.** All-time totals only grow, so the run fails if any total is lower than in the last history entry. This is the only sign that the token lost access: GitHub then returns lower numbers without an error.
+- **Totals never go down.** All-time totals only grow, so the run fails if any total is lower than in the last history entry. This is the only sign that the token lost access: GitHub then returns lower numbers without an error. The history starts with totals checked by hand, so a first run cannot set a low baseline.
 
 ## Cross-cutting concerns
 

@@ -115,14 +115,9 @@ const card: Card = {
 };
 
 describe("checkNoDecrease", () => {
-  it("accepts the first run", () => {
-    expect(() => checkNoDecrease(undefined, card)).not.toThrow();
-  });
-
   it("accepts equal or higher totals", () => {
-    expect(() =>
-      checkNoDecrease({ pullRequests: 1234, reviews: 2000, commits: 5678 }, card),
-    ).not.toThrow();
+    const previous = { pullRequests: 1234, reviews: 2000, commits: 5678 };
+    expect(() => checkNoDecrease(previous, card)).not.toThrow();
   });
 
   it.each(["pullRequests", "reviews", "commits"] as const)("rejects lower %s", (field) => {
@@ -132,13 +127,18 @@ describe("checkNoDecrease", () => {
     );
   });
 
-  it("ignores fields the previous entry does not have", () => {
-    expect(() => checkNoDecrease({ prsOpened: 99_999 }, card)).not.toThrow();
-  });
-
-  it("ignores a previous entry that is not an object", () => {
-    expect(() => checkNoDecrease("x", card)).not.toThrow();
-  });
+  it.each([
+    ["is missing", undefined],
+    ["is not an object", "x"],
+    ["lacks a total", { pullRequests: 1, reviews: 1 }],
+  ])(
+    "rejects a last entry that %s, so a first run never becomes its own baseline",
+    (_name, previous) => {
+      expect(() => checkNoDecrease(previous, card)).toThrow(
+        "out/stats.json needs a last entry with pullRequests, reviews and commits",
+      );
+    },
+  );
 });
 
 describe("render", () => {
@@ -309,6 +309,9 @@ describe("fetchData", () => {
   });
 });
 
+/** A history whose last entry is below the fake GitHub's totals. */
+const seeded = JSON.stringify([{ pullRequests: 0, reviews: 0, commits: 0 }]);
+
 /** In-memory files plus fake GitHub, clock and env for `main`. */
 const fakeDeps = (files: Record<string, string>, env: Record<string, string> = {}) => {
   const written = new Map<string, string>();
@@ -369,7 +372,7 @@ describe("main", () => {
   });
 
   it("fails without writing when the token is missing", async () => {
-    const { deps, written } = fakeDeps({ "out/stats.json": "[]" }, { STATS_TOKEN: "" });
+    const { deps, written } = fakeDeps({ "out/stats.json": seeded }, { STATS_TOKEN: "" });
     await expect(main(deps)).rejects.toThrow(new PublicError("STATS_TOKEN is not set"));
     expect(written.size).toBe(0);
   });
@@ -382,6 +385,7 @@ describe("main", () => {
       "out/stats.json is not valid JSON",
     ],
     ["not a JSON array", { "out/stats.json": "{}" }, "out/stats.json is not a JSON array"],
+    ["empty", { "out/stats.json": "[]" }, "out/stats.json needs a last entry"],
   ])("fails without writing when the history is %s", async (_name, files, message) => {
     const { deps, written } = fakeDeps(files);
     const error = await errorOf(main(deps));
@@ -404,7 +408,7 @@ describe("error obfuscation", () => {
   });
 
   it("replaces any unexpected error in main with a generic one and drops the original", async () => {
-    const { deps } = fakeDeps({ "out/stats.json": "[]" });
+    const { deps } = fakeDeps({ "out/stats.json": seeded });
     deps.writeFile = async () => {
       throw new Error("EACCES: secret-org/private-repo");
     };

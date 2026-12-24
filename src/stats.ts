@@ -95,12 +95,19 @@ const TOTALS = ["pullRequests", "reviews", "commits"] as const;
 /**
  * Throws when an all-time total is lower than in the previous history entry. Totals only grow,
  * so a drop means the token lost access to private work. GitHub reports no error in that case.
+ * The history must start with an entry checked by hand, so a first run with a weak token
+ * cannot become its own baseline.
  */
 export function checkNoDecrease(previous: unknown, card: Summary): void {
-  if (typeof previous !== "object" || previous === null) return;
   for (const field of TOTALS) {
-    const before: unknown = Reflect.get(previous, field);
-    if (typeof before === "number" && card[field] < before) {
+    const before: unknown =
+      typeof previous === "object" && previous !== null ? Reflect.get(previous, field) : undefined;
+    if (typeof before !== "number") {
+      throw new PublicError(
+        "out/stats.json needs a last entry with pullRequests, reviews and commits",
+      );
+    }
+    if (card[field] < before) {
       throw new PublicError(
         `Total ${field} went down since the last run, so the token may have lost access`,
       );
