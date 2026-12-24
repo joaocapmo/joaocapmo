@@ -44,3 +44,48 @@ export function streaks(days: ContributionDay[]): Streaks {
   }
   return { current: run, longest };
 }
+
+/** Contribution data for 1 calendar year, as fetched from GitHub. */
+export interface YearData {
+  year: number;
+  commits: number;
+  reviews: number;
+  /** Contributions the token cannot read. */
+  restricted: number;
+  repositoryIds: string[];
+  days: ContributionDay[];
+}
+
+export interface Summary {
+  commits: number;
+  reviews: number;
+  repositories: number;
+  streak: Streaks;
+}
+
+export function summarize(years: YearData[]): Summary {
+  return {
+    commits: years.reduce((sum, y) => sum + y.commits, 0),
+    reviews: years.reduce((sum, y) => sum + y.reviews, 0),
+    repositories: new Set(years.flatMap((y) => y.repositoryIds)).size,
+    streak: streaks(years.flatMap((y) => y.days)),
+  };
+}
+
+/**
+ * Allowed `restrictedContributionsCount` per year: private work the token legitimately
+ * cannot read, such as repositories the account lost access to. Set from the token spike.
+ */
+export const RESTRICTED_BASELINE: Readonly<Record<number, number>> = {};
+
+/** Throws when the token sees less private work than expected, so a run never publishes low numbers. */
+export function checkAccess(
+  years: YearData[],
+  baseline: Readonly<Record<number, number>> = RESTRICTED_BASELINE,
+): void {
+  for (const { year, restricted } of years) {
+    if (restricted > (baseline[year] ?? 0)) {
+      throw new Error(`Token cannot read all private contributions for ${year}`);
+    }
+  }
+}
