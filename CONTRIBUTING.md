@@ -36,36 +36,41 @@ npm test
 
 ## Create the `output` branch
 
-The stats workflow reads `stats.json` from the `output` branch and fails if the branch is missing. Create the branch once, with an empty history:
+The stats workflow reads `stats.json` from the `output` branch. Each run fails if a total is lower than in the last entry, so the history must start with totals you checked by hand. Otherwise a first run with a weak token would set a low baseline.
 
-```sh
-git switch --orphan output
-echo '[]' > stats.json
-git add stats.json
-git commit --message "chore: start the stats history"
-git push --set-upstream origin output
-git switch main
-```
+1. Get the all-time totals with the `STATS_TOKEN` token. `read -rs` keeps the token out of your shell history.
 
-## Identify a repository in `stats.json`
+   ```sh
+   read -rs GH_TOKEN && export GH_TOKEN
+   Q='query($f:DateTime!,$t:DateTime!){viewer{contributionsCollection(from:$f,to:$t){
+     pullRequests:totalPullRequestContributions
+     reviews:totalPullRequestReviewContributions
+     commits:totalCommitContributions}}}'
+   YEARS=$(gh api graphql -f query='{viewer{contributionsCollection{contributionYears}}}' \
+     --jq '.data.viewer.contributionsCollection.contributionYears[]')
+   for y in $YEARS; do
+     gh api graphql -F f="$y-01-01T00:00:00Z" -F t="$y-12-31T23:59:59Z" -f query="$Q" \
+       --jq '.data.viewer.contributionsCollection'
+   done | jq -s '[{
+     pullRequests: (map(.pullRequests) | add),
+     reviews: (map(.reviews) | add),
+     commits: (map(.commits) | add)
+   }]' > /tmp/stats-seed.json
+   unset GH_TOKEN Q YEARS
+   cat /tmp/stats-seed.json
+   ```
 
-`stats.json` stores each repository as a 12-character key, not a name. To match keys to names, run this locally with the hash key. `read -rs` keeps the key out of your shell history.
+2. Compare the totals with your profile's contribution graph. Every number must include your private work.
+3. Create the branch with that file as the first entry:
 
-```sh
-read -rs STATS_HASH_KEY && export STATS_HASH_KEY
-gh api graphql --paginate -f query='
-  query($endCursor: String) {
-    viewer {
-      repositories(first: 100, after: $endCursor, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) {
-        pageInfo { hasNextPage endCursor }
-        nodes { id nameWithOwner }
-      }
-    }
-  }' --jq '.data.viewer.repositories.nodes[] | "\(.id) \(.nameWithOwner)"' \
-  | npm run -s repo-key
-```
-
-The output contains private repository names. Keep it on your machine.
+   ```sh
+   git switch --orphan output
+   cp /tmp/stats-seed.json stats.json
+   git add stats.json
+   git commit --message "chore: start the stats history"
+   git push --set-upstream origin output
+   git switch main
+   ```
 
 ## Commits, branches and pull requests
 
