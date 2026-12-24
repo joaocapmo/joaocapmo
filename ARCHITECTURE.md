@@ -13,6 +13,7 @@ A scheduled GitHub Actions workflow runs a TypeScript script every weekday. The 
 - `src/repo-key.ts`: local tool that maps repository keys back to names.
 - `src/repo-key.test.ts`: tests for `src/repo-key.ts`.
 - `.github/workflows/ci.yml`: checks every pull request and every push to `main`.
+- `.github/workflows/stats.yml`: the weekday run that updates the `output` branch.
 - `.github/workflows/actions.lock`: the commit each action resolves to.
 
 Update this list when you add a file.
