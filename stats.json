@@ -3,5 +3,23 @@
     "pullRequests": 180,
     "reviews": 137,
     "commits": 284
+  },
+  {
+    "pullRequests": 182,
+    "reviews": 137,
+    "commits": 298,
+    "streak": {
+      "current": 12,
+      "longest": 12
+    },
+    "updatedAt": "2026-12-24T13:54:55.361Z",
+    "years": [
+      {
+        "year": 2026,
+        "commits": 298,
+        "reviews": 137,
+        "pullRequests": 182
+      }
+    ]
   }
 ]
