@@ -317,11 +317,12 @@ describe("fetchData", () => {
           { type: "FORBIDDEN", message: "secret-org/private-repo", path: ["secret-org"] },
           { message: "x" },
           "x",
+          { type: "secret-org/private-repo not found" },
         ],
       }),
     );
     const error = await errorOf(fetchData("token", fetchFake, now));
-    expect(error).toContain("GitHub API returned errors: FORBIDDEN, UNTYPED, UNTYPED");
+    expect(error).toContain("GitHub API returned errors: FORBIDDEN, UNTYPED, UNTYPED, UNTYPED");
     expect(error).not.toContain("secret-org");
   });
 
@@ -445,7 +446,9 @@ describe("main", () => {
     ["not a JSON array", { "out/stats.json": "{}" }, "out/stats.json is not a JSON array"],
   ])("fails without writing when the history is %s", async (_name, files, message) => {
     const { deps, written } = fakeDeps(files);
-    await expect(main(deps)).rejects.toThrow(message);
+    const error = await errorOf(main(deps));
+    expect(error).toContain(message);
+    expect(error).not.toContain("secret-org");
     expect(written.size).toBe(0);
   });
 

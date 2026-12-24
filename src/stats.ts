@@ -291,7 +291,8 @@ async function graphql(
     const types = errors.map((error: unknown) => {
       const type =
         typeof error === "object" && error !== null ? Reflect.get(error, "type") : undefined;
-      return typeof type === "string" ? type : "UNTYPED";
+      // GitHub error types are fixed codes such as FORBIDDEN; anything else could carry private text.
+      return typeof type === "string" && /^[A-Z_]+$/.test(type) ? type : "UNTYPED";
     });
     throw new PublicError(`GitHub API returned errors: ${types.join(", ")}`);
   }
