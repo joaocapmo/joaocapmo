@@ -1,0 +1,53 @@
+name: Stats
+
+on:
+  schedule:
+    # Weekdays. Minute 17 avoids the high load at the start of each hour.
+    - cron: "17 6 * * 1-5"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: stats
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: stats
+      deployment: false
+    permissions:
+      contents: write # push to the output branch
+      actions: write # keep-alive
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: output
+          path: out
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # No npm ci: the script has no runtime dependencies, so no package code runs next to the secrets.
+      - run: npm run stats
+        env:
+          STATS_TOKEN: ${{ secrets.STATS_TOKEN }}
+          STATS_HASH_KEY: ${{ secrets.STATS_HASH_KEY }}
+      - name: Commit to the output branch
+        working-directory: out
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stats-light.svg stats-dark.svg stats.json
+          git commit --message "chore: update stats"
+          git push
+      # Scheduled workflows stop after 60 days without repository activity; this run only pushes to output.
+      - name: Keep the schedule alive
+        run: gh workflow enable stats.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
