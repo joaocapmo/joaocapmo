@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { checkAccess, mergeRate, repoKey, streaks, summarize, type YearData } from "./stats.ts";
+import {
+  type Card,
+  checkAccess,
+  mergeRate,
+  render,
+  repoKey,
+  streaks,
+  summarize,
+  type YearData,
+} from "./stats.ts";
 
 describe("mergeRate", () => {
   it("divides merged PRs by merged plus closed-unmerged PRs", () => {
@@ -136,5 +145,44 @@ describe("repoKey", () => {
 
   it("gives different keys for different secrets", () => {
     expect(repoKey("other-key", "R_kgDOabc")).not.toBe(repoKey("test-key", "R_kgDOabc"));
+  });
+});
+
+describe("render", () => {
+  const card: Card = {
+    prsOpened: 1234,
+    prsMerged: 1100,
+    mergeRate: 0.9567,
+    reviews: 2345,
+    commits: 5678,
+    repositories: 42,
+    streak: { current: 12, longest: 45 },
+    updatedAt: "2026-12-24T06:17:00Z",
+  };
+
+  it("shows every number with thousands separators", () => {
+    const svg = render(card, "light");
+    for (const text of ["1,234", "1,100", "2,345", "5,678", ">42<", ">12<", "best 45"]) {
+      expect(svg).toContain(text);
+    }
+  });
+
+  it("shows the merge rate as a whole percentage", () => {
+    expect(render(card, "light")).toContain("96% merged");
+  });
+
+  it("shows the update date in British format", () => {
+    expect(render(card, "light")).toContain("Updated 24 December 2026");
+  });
+
+  it("returns a standalone SVG document", () => {
+    expect(render(card, "light")).toMatch(
+      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"[^>]*>[\s\S]*<\/svg>\n$/,
+    );
+  });
+
+  it("uses a dark background for the dark theme", () => {
+    expect(render(card, "light")).toContain('fill="#ffffff"');
+    expect(render(card, "dark")).toContain('fill="#0d1117"');
   });
 });
