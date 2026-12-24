@@ -34,58 +34,19 @@ npm test
 
 `.github/workflows/actions.lock` records the exact commit of every action. After you add a workflow or change any `uses:` line, run `gh actions-lock` and commit the result. CI fails if the lockfile is out of date. Dependabot updates the lockfile in its own pull requests.
 
-## Set up the token and environment
+## Replace the token
 
-The stats workflow needs these once:
+The stats workflow reads `STATS_TOKEN` from the `stats` environment. Replace it before it expires, or when a run fails with "went down since the last run".
 
-1. In your profile settings, turn on "Include private contributions on my profile".
-2. Create a classic personal access token with only the `read:user` scope. Authorise it for Capmo's single sign-on.
-3. Create the environment `stats`. Limit its deployment branches to `main`.
-4. Add the token to that environment as the secret `STATS_TOKEN`:
+1. Create a classic personal access token with only the `read:user` scope.
+2. Authorise it for Capmo's single sign-on. Without this, the token sees only public work and the next run fails.
+3. Store it:
 
    ```sh
    gh secret set STATS_TOKEN --env stats
    ```
 
-## Create the `output` branch
-
-The stats workflow reads `stats.json` from the `output` branch. Each run fails if a total is lower than in the last entry, so the history must start with totals you checked by hand. Otherwise a first run with a weak token would set a low baseline.
-
-1. Get the all-time totals with the `STATS_TOKEN` token. `read -rs` keeps the token out of your shell history.
-
-   ```sh
-   read -rs GH_TOKEN && export GH_TOKEN
-   Q='query($f:DateTime!,$t:DateTime!){viewer{contributionsCollection(from:$f,to:$t){
-     pullRequests:totalPullRequestContributions
-     reviews:totalPullRequestReviewContributions
-     commits:totalCommitContributions}}}'
-   for y in $(gh api graphql -f query='{viewer{contributionsCollection{contributionYears}}}' \
-     --jq '.data.viewer.contributionsCollection.contributionYears[]'); do
-     gh api graphql -F f="$y-01-01T00:00:00Z" -F t="$y-12-31T23:59:59Z" -f query="$Q" \
-       --jq '.data.viewer.contributionsCollection'
-   done | jq -s '[{
-     pullRequests: (map(.pullRequests) | add),
-     reviews: (map(.reviews) | add),
-     commits: (map(.commits) | add)
-   }]' > /tmp/stats-seed.json
-   unset GH_TOKEN Q
-   cat /tmp/stats-seed.json
-   ```
-
-2. Compare the totals with your profile's contribution graph. Every number must include your private work.
-3. Create the branch with that file as the first entry:
-
-   ```sh
-   git switch --orphan output
-   cp /tmp/stats-seed.json stats.json
-   git add stats.json
-   git commit --message "chore: start the stats history"
-   git push --set-upstream origin output
-   git switch main
-   ```
-
-4. Add a ruleset for `output` that blocks deletion and force pushes.
-5. Run the stats workflow once, so the card exists: `gh workflow run stats.yml`.
+4. Run the stats workflow to check it: `gh workflow run stats.yml`.
 
 ## Commits, branches and pull requests
 
