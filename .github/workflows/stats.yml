@@ -45,7 +45,9 @@ jobs:
           git commit --message "chore: update stats"
           git push
       # Scheduled workflows stop after 60 days without repository activity; this run only pushes to output.
+      # Runs after a failed step too, so a run of failures cannot turn off the schedule.
       - name: Keep the schedule alive
+        if: ${{ !cancelled() }}
         run: gh workflow enable stats.yml
         env:
           GH_TOKEN: ${{ github.token }}
