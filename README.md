@@ -1,6 +1,7 @@
 ## Hi, I'm João
 
-Software engineer at @capmo.
+Senior Software Engineer at @capmo, building construction software.
+Open-source work at @joaocarmo.
 
 <p align="center">
   <picture>
