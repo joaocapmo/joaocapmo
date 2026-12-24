@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 
 /**
@@ -22,12 +21,6 @@ export async function obfuscateErrors(task: () => Promise<void>): Promise<void> 
   } catch (error: unknown) {
     throw new PublicError(publicMessage(error));
   }
-}
-
-/** Share of finished PRs that were merged. Open PRs are not counted. */
-export function mergeRate(merged: number, closedUnmerged: number): number {
-  const finished = merged + closedUnmerged;
-  return finished === 0 ? 0 : merged / finished;
 }
 
 export interface ContributionDay {
@@ -76,61 +69,47 @@ export interface YearData {
   year: number;
   commits: number;
   reviews: number;
-  /** Contributions the token cannot read. */
-  restricted: number;
-  repositoryIds: string[];
+  /** PRs opened. */
+  pullRequests: number;
   days: ContributionDay[];
 }
 
 export interface Summary {
-  commits: number;
+  pullRequests: number;
   reviews: number;
-  repositories: number;
+  commits: number;
   streak: Streaks;
 }
 
 export function summarize(years: YearData[]): Summary {
   return {
-    commits: years.reduce((sum, y) => sum + y.commits, 0),
+    pullRequests: years.reduce((sum, y) => sum + y.pullRequests, 0),
     reviews: years.reduce((sum, y) => sum + y.reviews, 0),
-    repositories: new Set(years.flatMap((y) => y.repositoryIds)).size,
+    commits: years.reduce((sum, y) => sum + y.commits, 0),
     streak: streaks(years.flatMap((y) => y.days)),
   };
 }
 
-/**
- * Allowed `restrictedContributionsCount` per year: private work the token legitimately
- * cannot read, such as repositories the account lost access to. Set from the token spike.
- */
-export const RESTRICTED_BASELINE: Readonly<Record<number, number>> = {};
+const TOTALS = ["pullRequests", "reviews", "commits"] as const;
 
-/** Throws when the token sees less private work than expected, so a run never publishes low numbers. */
-export function checkAccess(
-  years: YearData[],
-  baseline: Readonly<Record<number, number>> = RESTRICTED_BASELINE,
-): void {
-  for (const { year, restricted } of years) {
-    if (restricted > (baseline[year] ?? 0)) {
-      throw new PublicError(`Token cannot read all private contributions for ${year}`);
+/**
+ * Throws when an all-time total is lower than in the previous history entry. Totals only grow,
+ * so a drop means the token lost access to private work. GitHub reports no error in that case.
+ */
+export function checkNoDecrease(previous: unknown, card: Summary): void {
+  if (typeof previous !== "object" || previous === null) return;
+  for (const field of TOTALS) {
+    const before: unknown = Reflect.get(previous, field);
+    if (typeof before === "number" && card[field] < before) {
+      throw new PublicError(
+        `Total ${field} went down since the last run, so the token may have lost access`,
+      );
     }
   }
 }
 
-/** Stable, anonymous repository identifier. Only someone with the secret can link it to a repository. */
-export function repoKey(secret: string, repositoryId: string): string {
-  return createHmac("sha256", secret).update(repositoryId).digest("hex").slice(0, 12);
-}
-
 /** Everything the card shows. */
-export interface Card {
-  prsOpened: number;
-  prsMerged: number;
-  /** 0 to 1. */
-  mergeRate: number;
-  reviews: number;
-  commits: number;
-  repositories: number;
-  streak: Streaks;
+export interface Card extends Summary {
   /** ISO 8601 UTC. */
   updatedAt: string;
 }
@@ -167,11 +146,9 @@ const formatNumber = (value: number) => numberFormat.format(value);
 export function render(card: Card, theme: Theme): string {
   const colours = palettes[theme];
   const cells = [
-    [formatNumber(card.prsOpened), "PRs opened"],
-    [formatNumber(card.prsMerged), `PRs · ${Math.round(card.mergeRate * 100)}% merged`],
+    [formatNumber(card.pullRequests), "PRs opened"],
     [formatNumber(card.reviews), "reviews"],
     [formatNumber(card.commits), "commits"],
-    [formatNumber(card.repositories), "repositories"],
     [
       formatNumber(card.streak.current),
       `weekday streak · best ${formatNumber(card.streak.longest)}`,
@@ -179,8 +156,8 @@ export function render(card: Card, theme: Theme): string {
   ];
   const stats = cells
     .map(([value, label], index) => {
-      const x = 90 + (index % 3) * 180;
-      const y = 62 + Math.floor(index / 3) * 70;
+      const x = 90 + (index % 2) * 180;
+      const y = 62 + Math.floor(index / 2) * 70;
       return (
         `  <text x="${x}" y="${y}" class="value">${value}</text>\n` +
         `  <text x="${x}" y="${y + 20}" class="label">${label}</text>\n`
@@ -188,47 +165,31 @@ export function render(card: Card, theme: Theme): string {
     })
     .join("");
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="200" viewBox="0 0 540 200" role="img" aria-label="GitHub stats">\n` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="200" viewBox="0 0 360 200" role="img" aria-label="GitHub stats">\n` +
     `  <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;text-anchor:middle}` +
     `.value{font-size:28px;font-weight:600;fill:${colours.accent}}.label{font-size:12px;fill:${colours.text}}` +
     `.footer{font-size:10px;fill:${colours.muted}}</style>\n` +
-    `  <rect x="0.5" y="0.5" width="539" height="199" rx="6" fill="${colours.background}" stroke="${colours.border}"/>\n` +
+    `  <rect x="0.5" y="0.5" width="359" height="199" rx="6" fill="${colours.background}" stroke="${colours.border}"/>\n` +
     stats +
-    `  <text x="270" y="186" class="footer">Updated ${dateFormat.format(new Date(card.updatedAt))}</text>\n` +
+    `  <text x="180" y="186" class="footer">Updated ${dateFormat.format(new Date(card.updatedAt))}</text>\n` +
     `</svg>\n`
   );
 }
 
 export type Fetch = typeof fetch;
 
-export interface FetchedData {
-  prsOpened: number;
-  prsMerged: number;
-  /** Closed without being merged. */
-  prsClosed: number;
-  years: YearData[];
-}
-
 const OVERVIEW_QUERY = `query {
-  viewer {
-    opened: pullRequests { totalCount }
-    merged: pullRequests(states: MERGED) { totalCount }
-    closed: pullRequests(states: CLOSED) { totalCount }
-    contributionsCollection { contributionYears }
-  }
+  viewer { contributionsCollection { contributionYears } }
 }`;
 
-// Selects repository IDs only: names of private repositories must never reach this process.
+// Contribution totals only: they include private work for a token with the read:user scope,
+// and no repository data is fetched at all.
 const YEAR_QUERY = `query ($from: DateTime!, $to: DateTime!) {
   viewer {
     contributionsCollection(from: $from, to: $to) {
       totalCommitContributions
       totalPullRequestReviewContributions
-      restrictedContributionsCount
-      commitContributionsByRepository(maxRepositories: 100) { repository { id } }
-      pullRequestContributionsByRepository(maxRepositories: 100) { repository { id } }
-      pullRequestReviewContributionsByRepository(maxRepositories: 100) { repository { id } }
-      issueContributionsByRepository(maxRepositories: 100) { repository { id } }
+      totalPullRequestContributions
       contributionCalendar { weeks { contributionDays { date contributionCount } } }
     }
   }
@@ -299,30 +260,12 @@ async function graphql(
   return at(body, "data", "viewer");
 }
 
-const BY_REPOSITORY = [
-  "commitContributionsByRepository",
-  "pullRequestContributionsByRepository",
-  "pullRequestReviewContributionsByRepository",
-  "issueContributionsByRepository",
-];
-
-/** Matches `maxRepositories` in `YEAR_QUERY`. */
-const MAX_REPOSITORIES = 100;
-
 function parseYear(year: number, collection: unknown): YearData {
   return {
     year,
     commits: numberAt(collection, "totalCommitContributions"),
     reviews: numberAt(collection, "totalPullRequestReviewContributions"),
-    restricted: numberAt(collection, "restrictedContributionsCount"),
-    repositoryIds: BY_REPOSITORY.flatMap((field) => {
-      const entries = arrayAt(collection, field);
-      // A full list can be cut off, so the repository count would be too low.
-      if (entries.length >= MAX_REPOSITORIES) {
-        throw new PublicError(`GitHub API returned ${MAX_REPOSITORIES} repositories for ${year}`);
-      }
-      return entries.map((entry) => stringAt(entry, "repository", "id"));
-    }),
+    pullRequests: numberAt(collection, "totalPullRequestContributions"),
     days: arrayAt(collection, "contributionCalendar", "weeks").flatMap((week) =>
       arrayAt(week, "contributionDays").map((day) => ({
         date: stringAt(day, "date"),
@@ -332,7 +275,7 @@ function parseYear(year: number, collection: unknown): YearData {
   };
 }
 
-export async function fetchData(token: string, fetchFn: Fetch, now: Date): Promise<FetchedData> {
+export async function fetchData(token: string, fetchFn: Fetch, now: Date): Promise<YearData[]> {
   const viewer = await graphql(fetchFn, token, OVERVIEW_QUERY);
   const yearNumbers = arrayAt(viewer, "contributionsCollection", "contributionYears")
     .map((year) => numberAt({ year }, "year"))
@@ -347,12 +290,7 @@ export async function fetchData(token: string, fetchFn: Fetch, now: Date): Promi
     const yearViewer = await graphql(fetchFn, token, YEAR_QUERY, variables);
     years.push(parseYear(year, at(yearViewer, "contributionsCollection")));
   }
-  return {
-    prsOpened: numberAt(viewer, "opened", "totalCount"),
-    prsMerged: numberAt(viewer, "merged", "totalCount"),
-    prsClosed: numberAt(viewer, "closed", "totalCount"),
-    years,
-  };
+  return years;
 }
 
 /** I/O for `main`. Tests pass fakes; the defaults are the real thing. */
@@ -383,7 +321,6 @@ export async function main(deps: MainDeps = realDeps): Promise<void> {
 
 async function update(deps: MainDeps): Promise<void> {
   const token = requireEnv(deps.env, "STATS_TOKEN");
-  const hashKey = requireEnv(deps.env, "STATS_HASH_KEY");
   const text = await deps.readFile(HISTORY_PATH, "utf8").catch(() => {
     throw new PublicError(`${HISTORY_PATH} cannot be read`);
   });
@@ -396,24 +333,16 @@ async function update(deps: MainDeps): Promise<void> {
   if (!Array.isArray(history)) throw new PublicError(`${HISTORY_PATH} is not a JSON array`);
 
   const now = new Date(deps.now());
-  const data = await fetchData(token, deps.fetch, now);
-  checkAccess(data.years);
-  const summary = summarize(data.years);
-  const card: Card = {
-    prsOpened: data.prsOpened,
-    prsMerged: data.prsMerged,
-    mergeRate: mergeRate(data.prsMerged, data.prsClosed),
-    ...summary,
-    updatedAt: now.toISOString(),
-  };
+  const years = await fetchData(token, deps.fetch, now);
+  const card: Card = { ...summarize(years), updatedAt: now.toISOString() };
+  checkNoDecrease(history.at(-1), card);
   const entry = {
     ...card,
-    years: data.years.map(({ year, commits, reviews, restricted, repositoryIds }) => ({
+    years: years.map(({ year, commits, reviews, pullRequests }) => ({
       year,
       commits,
       reviews,
-      restricted,
-      repositories: [...new Set(repositoryIds)].map((id) => repoKey(hashKey, id)).toSorted(),
+      pullRequests,
     })),
   };
 

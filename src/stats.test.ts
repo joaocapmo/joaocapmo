@@ -1,30 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   type Card,
-  checkAccess,
+  checkNoDecrease,
+  type Fetch,
   fetchData,
   main,
   type MainDeps,
   PublicError,
   publicMessage,
-  mergeRate,
   render,
-  repoKey,
   streaks,
   summarize,
-  type Fetch,
   type YearData,
 } from "./stats.ts";
-
-describe("mergeRate", () => {
-  it("divides merged PRs by merged plus closed-unmerged PRs", () => {
-    expect(mergeRate(3, 1)).toBe(0.75);
-  });
-
-  it("returns 0 when no PRs have been merged or closed", () => {
-    expect(mergeRate(0, 0)).toBe(0);
-  });
-});
 
 const day = (date: string, contributionCount: number) => ({ date, contributionCount });
 
@@ -95,24 +83,18 @@ const year = (overrides: Partial<YearData>): YearData => ({
   year: 2026,
   commits: 0,
   reviews: 0,
-  restricted: 0,
-  repositoryIds: [],
+  pullRequests: 0,
   days: [],
   ...overrides,
 });
 
 describe("summarize", () => {
-  it("sums commits and reviews over all years", () => {
-    const years = [year({ year: 2025, commits: 10, reviews: 4 }), year({ commits: 5, reviews: 1 })];
-    expect(summarize(years)).toMatchObject({ commits: 15, reviews: 5 });
-  });
-
-  it("counts each repository once across years", () => {
+  it("sums commits, reviews and PRs over all years", () => {
     const years = [
-      year({ year: 2025, repositoryIds: ["R_a", "R_b"] }),
-      year({ repositoryIds: ["R_b", "R_c"] }),
+      year({ year: 2025, commits: 10, reviews: 4, pullRequests: 2 }),
+      year({ commits: 5, reviews: 1, pullRequests: 3 }),
     ];
-    expect(summarize(years).repositories).toBe(3);
+    expect(summarize(years)).toMatchObject({ commits: 15, reviews: 5, pullRequests: 5 });
   });
 
   it("computes the streak over the days of all years", () => {
@@ -124,57 +106,54 @@ describe("summarize", () => {
   });
 });
 
-describe("checkAccess", () => {
-  it("accepts years with no restricted contributions", () => {
-    expect(() => checkAccess([year({ restricted: 0 })], {})).not.toThrow();
+const card: Card = {
+  pullRequests: 1234,
+  reviews: 2345,
+  commits: 5678,
+  streak: { current: 12, longest: 45 },
+  updatedAt: "2026-12-24T06:17:00Z",
+};
+
+describe("checkNoDecrease", () => {
+  it("accepts the first run", () => {
+    expect(() => checkNoDecrease(undefined, card)).not.toThrow();
   });
 
-  it("accepts a restricted count within the year's baseline", () => {
-    expect(() => checkAccess([year({ year: 2024, restricted: 3 })], { 2024: 3 })).not.toThrow();
+  it("accepts equal or higher totals", () => {
+    expect(() =>
+      checkNoDecrease({ pullRequests: 1234, reviews: 2000, commits: 5678 }, card),
+    ).not.toThrow();
   });
 
-  it("rejects a restricted count above the year's baseline", () => {
-    expect(() => checkAccess([year({ year: 2024, restricted: 4 })], { 2024: 3 })).toThrow(
-      "Token cannot read all private contributions for 2024",
+  it.each(["pullRequests", "reviews", "commits"] as const)("rejects lower %s", (field) => {
+    const previous = { ...card, [field]: card[field] + 1 };
+    expect(() => checkNoDecrease(previous, card)).toThrow(
+      `Total ${field} went down since the last run, so the token may have lost access`,
     );
   });
 
-  it("treats a year without a baseline as 0 allowed", () => {
-    expect(() => checkAccess([year({ restricted: 1 })], { 2024: 5 })).toThrow("for 2026");
-  });
-});
-
-describe("repoKey", () => {
-  it("returns the first 12 hex characters of the HMAC-SHA256 of the repository ID", () => {
-    expect(repoKey("test-key", "R_kgDOabc")).toBe("06db7709f7c7");
+  it("ignores fields the previous entry does not have", () => {
+    expect(() => checkNoDecrease({ prsOpened: 99_999 }, card)).not.toThrow();
   });
 
-  it("gives different keys for different secrets", () => {
-    expect(repoKey("other-key", "R_kgDOabc")).not.toBe(repoKey("test-key", "R_kgDOabc"));
+  it("ignores a previous entry that is not an object", () => {
+    expect(() => checkNoDecrease("x", card)).not.toThrow();
   });
 });
 
 describe("render", () => {
-  const card: Card = {
-    prsOpened: 1234,
-    prsMerged: 1100,
-    mergeRate: 0.9567,
-    reviews: 2345,
-    commits: 5678,
-    repositories: 42,
-    streak: { current: 12, longest: 45 },
-    updatedAt: "2026-12-24T06:17:00Z",
-  };
-
   it("shows every number with thousands separators", () => {
     const svg = render(card, "light");
-    for (const text of ["1,234", "1,100", "2,345", "5,678", ">42<", ">12<", "best 45"]) {
+    for (const text of ["1,234", "2,345", "5,678", ">12<", "best 45"]) {
       expect(svg).toContain(text);
     }
   });
 
-  it("shows the merge rate as a whole percentage", () => {
-    expect(render(card, "light")).toContain("96% merged");
+  it("labels each number", () => {
+    const svg = render(card, "light");
+    for (const label of ["PRs opened", "reviews", "commits", "weekday streak"]) {
+      expect(svg).toContain(label);
+    }
   });
 
   it("shows the update date in British format", () => {
@@ -194,7 +173,10 @@ describe("render", () => {
 });
 
 const jsonResponse = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 
 /** Reads `variables` from a GraphQL request without trusting its shape. */
 const variablesOf = (init?: RequestInit): unknown => {
@@ -204,44 +186,27 @@ const variablesOf = (init?: RequestInit): unknown => {
     : undefined;
 };
 
-const repo = (id: unknown) => ({ repository: { id } });
-
-const yearCollection = (
-  commits: number,
-  ids: unknown[],
-  days: { date: string; contributionCount: number }[],
-) => ({
+const yearCollection = (commits: number, days: { date: string; contributionCount: number }[]) => ({
   totalCommitContributions: commits,
   totalPullRequestReviewContributions: commits * 2,
-  restrictedContributionsCount: 0,
-  commitContributionsByRepository: ids.map(repo),
-  pullRequestContributionsByRepository: [],
-  pullRequestReviewContributionsByRepository: ids.slice(0, 1).map(repo),
-  issueContributionsByRepository: [],
+  totalPullRequestContributions: commits * 3,
   contributionCalendar: { weeks: [{ contributionDays: days }] },
 });
 
 const overview = (contributionYears: unknown) => ({
-  data: {
-    viewer: {
-      opened: { totalCount: 10 },
-      merged: { totalCount: 8 },
-      closed: { totalCount: 1 },
-      contributionsCollection: { contributionYears },
-    },
-  },
+  data: { viewer: { contributionsCollection: { contributionYears } } },
 });
 
 /** Fake GitHub GraphQL endpoint: answers the overview query and 1 query per year. */
-const fakeGitHub = (repositoryIds2026: unknown[] = ["R_a", "R_b"]) =>
+const fakeGitHub = (commits2026: unknown = 4) =>
   vi.fn<Fetch>(async (_url, init) => {
     const variables = variablesOf(init);
     if (variables === undefined) return jsonResponse(overview([2026, 2025]));
     const from: unknown =
       typeof variables === "object" && variables !== null ? Reflect.get(variables, "from") : "";
     const collection = String(from).startsWith("2025")
-      ? yearCollection(3, ["R_a"], [day("2025-12-31", 1)])
-      : yearCollection(4, repositoryIds2026, [day("2026-01-01", 2)]);
+      ? yearCollection(3, [day("2025-12-31", 1)])
+      : { ...yearCollection(4, [day("2026-01-01", 2)]), totalCommitContributions: commits2026 };
     return jsonResponse({ data: { viewer: { contributionsCollection: collection } } });
   });
 
@@ -251,31 +216,11 @@ const errorOf = async (promise: Promise<unknown>) =>
 describe("fetchData", () => {
   const now = new Date("2026-12-24T06:17:00Z");
 
-  it("collects PR counts and per-year data", async () => {
-    const data = await fetchData("token", fakeGitHub(), now);
-    expect(data).toEqual({
-      prsOpened: 10,
-      prsMerged: 8,
-      prsClosed: 1,
-      years: [
-        {
-          year: 2025,
-          commits: 3,
-          reviews: 6,
-          restricted: 0,
-          repositoryIds: ["R_a", "R_a"],
-          days: [day("2025-12-31", 1)],
-        },
-        {
-          year: 2026,
-          commits: 4,
-          reviews: 8,
-          restricted: 0,
-          repositoryIds: ["R_a", "R_b", "R_a"],
-          days: [day("2026-01-01", 2)],
-        },
-      ],
-    });
+  it("collects per-year data", async () => {
+    expect(await fetchData("token", fakeGitHub(), now)).toEqual([
+      { year: 2025, commits: 3, reviews: 6, pullRequests: 9, days: [day("2025-12-31", 1)] },
+      { year: 2026, commits: 4, reviews: 8, pullRequests: 12, days: [day("2026-01-01", 2)] },
+    ]);
   });
 
   it("sends the token and limits each year query to 1 year, ending the current year now", async () => {
@@ -336,8 +281,24 @@ describe("fetchData", () => {
     expect(await errorOf(fetchData("token", fetchFake, now))).toContain("unexpected shape");
   });
 
-  it("rejects a repository ID that is not a string", async () => {
-    expect(await errorOf(fetchData("token", fakeGitHub([42]), now))).toContain("unexpected shape");
+  it("rejects a count that is not a number", async () => {
+    expect(await errorOf(fetchData("token", fakeGitHub("4"), now))).toContain("unexpected shape");
+  });
+
+  it("rejects a date that is not a string", async () => {
+    const badDay = { date: 20_260_101, contributionCount: 1 };
+    const collection = {
+      ...yearCollection(1, []),
+      contributionCalendar: { weeks: [{ contributionDays: [badDay] }] },
+    };
+    const fetchFake = vi.fn<Fetch>(async (_url, init) =>
+      jsonResponse(
+        variablesOf(init) === undefined
+          ? overview([2026])
+          : { data: { viewer: { contributionsCollection: collection } } },
+      ),
+    );
+    expect(await errorOf(fetchData("token", fetchFake, now))).toContain("unexpected shape");
   });
 
   it("reports a body that is not JSON without quoting it", async () => {
@@ -346,13 +307,6 @@ describe("fetchData", () => {
     expect(error).toContain("unexpected shape");
     expect(error).not.toContain("secret-org");
   });
-
-  it("rejects a full repository list, because it can be cut off", async () => {
-    const ids = Array.from({ length: 100 }, (_, index) => `R_${index}`);
-    expect(await errorOf(fetchData("token", fakeGitHub(ids), now))).toContain(
-      "GitHub API returned 100 repositories for 2026",
-    );
-  });
 });
 
 /** In-memory files plus fake GitHub, clock and env for `main`. */
@@ -360,7 +314,7 @@ const fakeDeps = (files: Record<string, string>, env: Record<string, string> = {
   const written = new Map<string, string>();
   const deps: MainDeps = {
     fetch: fakeGitHub(),
-    env: { STATS_TOKEN: "token", STATS_HASH_KEY: "test-key", ...env },
+    env: { STATS_TOKEN: "token", ...env },
     now: () => Date.parse("2026-12-24T06:17:00Z"),
     readFile: async (path) => {
       const content = files[path];
@@ -375,7 +329,7 @@ const fakeDeps = (files: Record<string, string>, env: Record<string, string> = {
 };
 
 describe("main", () => {
-  const previous = { updatedAt: "2026-12-23T06:17:00Z" };
+  const previous = { updatedAt: "2026-12-23T06:17:00Z", pullRequests: 20, reviews: 14, commits: 7 };
 
   it("writes both cards and appends 1 history entry", async () => {
     const { deps, written } = fakeDeps({ "out/stats.json": JSON.stringify([previous]) });
@@ -393,46 +347,30 @@ describe("main", () => {
     expect(history).toEqual([
       previous,
       {
-        prsOpened: 10,
-        prsMerged: 8,
-        mergeRate: 8 / 9,
+        pullRequests: 21,
         reviews: 14,
         commits: 7,
-        repositories: 2,
         streak: { current: 2, longest: 2 },
         updatedAt: "2026-12-24T06:17:00.000Z",
         years: [
-          {
-            year: 2025,
-            commits: 3,
-            reviews: 6,
-            restricted: 0,
-            repositories: [repoKey("test-key", "R_a")],
-          },
-          {
-            year: 2026,
-            commits: 4,
-            reviews: 8,
-            restricted: 0,
-            repositories: [repoKey("test-key", "R_a"), repoKey("test-key", "R_b")].toSorted(),
-          },
+          { year: 2025, commits: 3, reviews: 6, pullRequests: 9 },
+          { year: 2026, commits: 4, reviews: 8, pullRequests: 12 },
         ],
       },
     ]);
   });
 
-  it("never writes repository IDs to the history", async () => {
-    const { deps, written } = fakeDeps({ "out/stats.json": "[]" });
-    await main(deps);
-    expect(written.get("out/stats.json")).not.toMatch(/R_a|R_b/);
+  it("fails without writing when a total went down", async () => {
+    const { deps, written } = fakeDeps({
+      "out/stats.json": JSON.stringify([{ ...previous, commits: 8 }]),
+    });
+    await expect(main(deps)).rejects.toThrow("Total commits went down since the last run");
+    expect(written.size).toBe(0);
   });
 
-  it.each([
-    ["the token is missing", { STATS_TOKEN: "" }, "STATS_TOKEN is not set"],
-    ["the hash key is missing", { STATS_HASH_KEY: "" }, "STATS_HASH_KEY is not set"],
-  ])("fails without writing when %s", async (_name, env, message) => {
-    const { deps, written } = fakeDeps({ "out/stats.json": "[]" }, env);
-    await expect(main(deps)).rejects.toThrow(message);
+  it("fails without writing when the token is missing", async () => {
+    const { deps, written } = fakeDeps({ "out/stats.json": "[]" }, { STATS_TOKEN: "" });
+    await expect(main(deps)).rejects.toThrow(new PublicError("STATS_TOKEN is not set"));
     expect(written.size).toBe(0);
   });
 
@@ -449,21 +387,6 @@ describe("main", () => {
     const error = await errorOf(main(deps));
     expect(error).toContain(message);
     expect(error).not.toContain("secret-org");
-    expect(written.size).toBe(0);
-  });
-
-  it("fails without writing when the token cannot read all private contributions", async () => {
-    const { deps, written } = fakeDeps({ "out/stats.json": "[]" });
-    deps.fetch = vi.fn<Fetch>(async (url, init) => {
-      const response = await fakeGitHub()(url, init);
-      const body: unknown = await response.json();
-      const text = JSON.stringify(body).replace(
-        '"restrictedContributionsCount":0',
-        '"restrictedContributionsCount":1',
-      );
-      return new Response(text, { status: 200 });
-    });
-    await expect(main(deps)).rejects.toThrow("Token cannot read all private contributions");
     expect(written.size).toBe(0);
   });
 });
@@ -490,11 +413,6 @@ describe("error obfuscation", () => {
     expect(String(error)).toContain("Unexpected error");
     expect(String(error)).not.toContain("secret-org");
     expect(error).not.toHaveProperty("cause");
-  });
-
-  it("keeps known safe messages", async () => {
-    const { deps } = fakeDeps({ "out/stats.json": "[]" }, { STATS_TOKEN: "" });
-    await expect(main(deps)).rejects.toThrow(new PublicError("STATS_TOKEN is not set"));
   });
 
   it("treats non-Error throws as unexpected", () => {

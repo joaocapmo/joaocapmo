@@ -36,7 +36,6 @@ jobs:
       - run: npm run stats
         env:
           STATS_TOKEN: ${{ secrets.STATS_TOKEN }}
-          STATS_HASH_KEY: ${{ secrets.STATS_HASH_KEY }}
       - name: Commit to the output branch
         working-directory: out
         run: |

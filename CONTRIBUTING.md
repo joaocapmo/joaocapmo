@@ -47,26 +47,6 @@ git push --set-upstream origin output
 git switch main
 ```
 
-## Identify a repository in `stats.json`
-
-`stats.json` stores each repository as a 12-character key, not a name. To match keys to names, run this locally with the hash key. `read -rs` keeps the key out of your shell history.
-
-```sh
-read -rs STATS_HASH_KEY && export STATS_HASH_KEY
-gh api graphql --paginate -f query='
-  query($endCursor: String) {
-    viewer {
-      repositories(first: 100, after: $endCursor, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) {
-        pageInfo { hasNextPage endCursor }
-        nodes { id nameWithOwner }
-      }
-    }
-  }' --jq '.data.viewer.repositories.nodes[] | "\(.id) \(.nameWithOwner)"' \
-  | npm run -s repo-key
-```
-
-The output contains private repository names. Keep it on your machine.
-
 ## Commits, branches and pull requests
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat: add weekday streak`.

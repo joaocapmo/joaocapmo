@@ -8,8 +8,7 @@
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "stats": "node --input-type=module -e \"await (await import('./src/stats.ts')).main()\"",
-    "repo-key": "node --input-type=module -e \"await (await import('./src/repo-key.ts')).repoKeyCli()\""
+    "stats": "node --input-type=module -e \"await (await import('./src/stats.ts')).main()\""
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
