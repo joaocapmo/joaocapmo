@@ -13,6 +13,9 @@ A scheduled GitHub Actions workflow runs a TypeScript script every weekday. The 
 - `.github/workflows/ci.yml`: checks every pull request and every push to `main`.
 - `.github/workflows/stats.yml`: the weekday run that updates the `output` branch.
 - `.github/workflows/actions.lock`: the commit each action resolves to.
+- `.github/dependabot.yml`: weekly updates for npm packages and actions.
+- `.github/PULL_REQUEST_TEMPLATE.md`: the pull request description template.
+- `package.json`, `tsconfig.json`, `vitest.config.ts`, `.oxlintrc.json`, `.oxfmtrc.json`, `.nvmrc`: scripts and tool settings.
 
 Update this list when you add a file.
 
