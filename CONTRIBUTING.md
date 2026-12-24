@@ -48,7 +48,7 @@ gh api graphql --paginate -f query='
       }
     }
   }' --jq '.data.viewer.repositories.nodes[] | "\(.id) \(.nameWithOwner)"' \
-  | STATS_HASH_KEY=<key> npm run -s repo-key
+  | npm run -s repo-key
 ```
 
 The output contains private repository names. Keep it on your machine.
