@@ -96,3 +96,81 @@ export function checkAccess(
 export function repoKey(secret: string, repositoryId: string): string {
   return createHmac("sha256", secret).update(repositoryId).digest("hex").slice(0, 12);
 }
+
+/** Everything the card shows. */
+export interface Card {
+  prsOpened: number;
+  prsMerged: number;
+  /** 0 to 1. */
+  mergeRate: number;
+  reviews: number;
+  commits: number;
+  repositories: number;
+  streak: Streaks;
+  /** ISO 8601 UTC. */
+  updatedAt: string;
+}
+
+export type Theme = "light" | "dark";
+
+// GitHub Primer colours, so the card matches the profile page.
+const palettes = {
+  light: {
+    background: "#ffffff",
+    border: "#d0d7de",
+    accent: "#0969da",
+    text: "#1f2328",
+    muted: "#59636e",
+  },
+  dark: {
+    background: "#0d1117",
+    border: "#30363d",
+    accent: "#4493f8",
+    text: "#e6edf3",
+    muted: "#9198a1",
+  },
+} as const;
+
+const numberFormat = new Intl.NumberFormat("en-GB");
+const dateFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const formatNumber = (value: number) => numberFormat.format(value);
+
+export function render(card: Card, theme: Theme): string {
+  const colours = palettes[theme];
+  const cells = [
+    [formatNumber(card.prsOpened), "PRs opened"],
+    [formatNumber(card.prsMerged), `PRs · ${Math.round(card.mergeRate * 100)}% merged`],
+    [formatNumber(card.reviews), "reviews"],
+    [formatNumber(card.commits), "commits"],
+    [formatNumber(card.repositories), "repositories"],
+    [
+      formatNumber(card.streak.current),
+      `weekday streak · best ${formatNumber(card.streak.longest)}`,
+    ],
+  ];
+  const stats = cells
+    .map(([value, label], index) => {
+      const x = 90 + (index % 3) * 180;
+      const y = 62 + Math.floor(index / 3) * 70;
+      return (
+        `  <text x="${x}" y="${y}" class="value">${value}</text>\n` +
+        `  <text x="${x}" y="${y + 20}" class="label">${label}</text>\n`
+      );
+    })
+    .join("");
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="200" viewBox="0 0 540 200" role="img" aria-label="GitHub stats">\n` +
+    `  <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;text-anchor:middle}` +
+    `.value{font-size:28px;font-weight:600;fill:${colours.accent}}.label{font-size:12px;fill:${colours.text}}` +
+    `.footer{font-size:10px;fill:${colours.muted}}</style>\n` +
+    `  <rect x="0.5" y="0.5" width="539" height="199" rx="6" fill="${colours.background}" stroke="${colours.border}"/>\n` +
+    stats +
+    `  <text x="270" y="186" class="footer">Updated ${dateFormat.format(new Date(card.updatedAt))}</text>\n` +
+    `</svg>\n`
+  );
+}
