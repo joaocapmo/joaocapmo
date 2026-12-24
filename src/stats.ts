@@ -255,7 +255,10 @@ async function graphql(
     body: JSON.stringify({ query, variables }),
   });
   if (!response.ok) throw new Error(`GitHub API request failed: HTTP ${response.status}`);
-  const body: unknown = await response.json();
+  // A JSON parse error quotes part of the body, so replace it with fixed text.
+  const body: unknown = await response.json().catch(() => {
+    throw shapeError();
+  });
   const errors =
     typeof body === "object" && body !== null ? Reflect.get(body, "errors") : undefined;
   if (Array.isArray(errors)) {
@@ -276,15 +279,23 @@ const BY_REPOSITORY = [
   "issueContributionsByRepository",
 ];
 
+/** Matches `maxRepositories` in `YEAR_QUERY`. */
+const MAX_REPOSITORIES = 100;
+
 function parseYear(year: number, collection: unknown): YearData {
   return {
     year,
     commits: numberAt(collection, "totalCommitContributions"),
     reviews: numberAt(collection, "totalPullRequestReviewContributions"),
     restricted: numberAt(collection, "restrictedContributionsCount"),
-    repositoryIds: BY_REPOSITORY.flatMap((field) =>
-      arrayAt(collection, field).map((entry) => stringAt(entry, "repository", "id")),
-    ),
+    repositoryIds: BY_REPOSITORY.flatMap((field) => {
+      const entries = arrayAt(collection, field);
+      // A full list can be cut off, so the repository count would be too low.
+      if (entries.length >= MAX_REPOSITORIES) {
+        throw new Error(`GitHub API returned ${MAX_REPOSITORIES} repositories for ${year}`);
+      }
+      return entries.map((entry) => stringAt(entry, "repository", "id"));
+    }),
     days: arrayAt(collection, "contributionCalendar", "weeks").flatMap((week) =>
       arrayAt(week, "contributionDays").map((day) => ({
         date: stringAt(day, "date"),

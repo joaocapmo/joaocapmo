@@ -334,4 +334,18 @@ describe("fetchData", () => {
   it("rejects a repository ID that is not a string", async () => {
     expect(await errorOf(fetchData("token", fakeGitHub([42]), now))).toContain("unexpected shape");
   });
+
+  it("reports a body that is not JSON without quoting it", async () => {
+    const fetchFake = vi.fn<Fetch>(async () => new Response("secret-org/private-repo"));
+    const error = await errorOf(fetchData("token", fetchFake, now));
+    expect(error).toContain("unexpected shape");
+    expect(error).not.toContain("secret-org");
+  });
+
+  it("rejects a full repository list, because it can be cut off", async () => {
+    const ids = Array.from({ length: 100 }, (_, index) => `R_${index}`);
+    expect(await errorOf(fetchData("token", fakeGitHub(ids), now))).toContain(
+      "GitHub API returned 100 repositories for 2026",
+    );
+  });
 });
