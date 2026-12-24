@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkAccess, mergeRate, streaks, summarize, type YearData } from "./stats.ts";
+import { checkAccess, mergeRate, repoKey, streaks, summarize, type YearData } from "./stats.ts";
 
 describe("mergeRate", () => {
   it("divides merged PRs by merged plus closed-unmerged PRs", () => {
@@ -126,5 +126,15 @@ describe("checkAccess", () => {
 
   it("treats a year without a baseline as 0 allowed", () => {
     expect(() => checkAccess([year({ restricted: 1 })], { 2024: 5 })).toThrow("for 2026");
+  });
+});
+
+describe("repoKey", () => {
+  it("returns the first 12 hex characters of the HMAC-SHA256 of the repository ID", () => {
+    expect(repoKey("test-key", "R_kgDOabc")).toBe("06db7709f7c7");
+  });
+
+  it("gives different keys for different secrets", () => {
+    expect(repoKey("other-key", "R_kgDOabc")).not.toBe(repoKey("test-key", "R_kgDOabc"));
   });
 });
