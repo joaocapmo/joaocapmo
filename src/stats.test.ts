@@ -5,6 +5,8 @@ import {
   fetchData,
   main,
   type MainDeps,
+  PublicError,
+  publicMessage,
   mergeRate,
   render,
   repoKey,
@@ -434,7 +436,12 @@ describe("main", () => {
   });
 
   it.each([
-    ["missing", {}, "ENOENT"],
+    ["missing", {}, "out/stats.json cannot be read"],
+    [
+      "not JSON",
+      { "out/stats.json": "secret-org/private-repo" },
+      "out/stats.json is not valid JSON",
+    ],
     ["not a JSON array", { "out/stats.json": "{}" }, "out/stats.json is not a JSON array"],
   ])("fails without writing when the history is %s", async (_name, files, message) => {
     const { deps, written } = fakeDeps(files);
@@ -455,5 +462,39 @@ describe("main", () => {
     });
     await expect(main(deps)).rejects.toThrow("Token cannot read all private contributions");
     expect(written.size).toBe(0);
+  });
+});
+
+describe("error obfuscation", () => {
+  const now = new Date("2026-12-24T06:17:00Z");
+
+  it("reports a network failure without its original message", async () => {
+    const fetchFake = vi.fn<Fetch>(async () => {
+      throw new TypeError("getaddrinfo failed for secret-org/private-repo");
+    });
+    const error = await errorOf(fetchData("token", fetchFake, now));
+    expect(error).toContain("GitHub API request failed: network error");
+    expect(error).not.toContain("secret-org");
+  });
+
+  it("replaces any unexpected error in main with a generic one and drops the original", async () => {
+    const { deps } = fakeDeps({ "out/stats.json": "[]" });
+    deps.writeFile = async () => {
+      throw new Error("EACCES: secret-org/private-repo");
+    };
+    const error: unknown = await main(deps).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PublicError);
+    expect(String(error)).toContain("Unexpected error");
+    expect(String(error)).not.toContain("secret-org");
+    expect(error).not.toHaveProperty("cause");
+  });
+
+  it("keeps known safe messages", async () => {
+    const { deps } = fakeDeps({ "out/stats.json": "[]" }, { STATS_TOKEN: "" });
+    await expect(main(deps)).rejects.toThrow(new PublicError("STATS_TOKEN is not set"));
+  });
+
+  it("treats non-Error throws as unexpected", () => {
+    expect(publicMessage("secret-org/private-repo")).not.toContain("secret-org");
   });
 });

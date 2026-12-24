@@ -24,6 +24,7 @@ Update this list when you add a file.
 - **100% coverage.** Every file under `src/` counts, whether a test imports it or not.
 - **No repository names leave the script.** The API query selects only repository IDs. `stats.json` stores repository keys: an HMAC of the repository ID with a secret key.
 - **No runtime dependencies.** Node runs the `.ts` files directly. The stats workflow skips `npm ci`, so no package code runs next to the secrets.
+- **Only safe errors reach the output.** Known failures throw `PublicError` with fixed text. Entry points replace any other error with a generic message, because the Actions logs are public.
 - **History is append-only.** If `stats.json` is missing or invalid, the run fails and writes nothing.
 
 ## Cross-cutting concerns
