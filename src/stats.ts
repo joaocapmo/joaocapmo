@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 
 /** Share of finished PRs that were merged. Open PRs are not counted. */
 export function mergeRate(merged: number, closedUnmerged: number): number {
@@ -326,4 +327,59 @@ export async function fetchData(token: string, fetchFn: Fetch, now: Date): Promi
     prsClosed: numberAt(viewer, "closed", "totalCount"),
     years,
   };
+}
+
+/** I/O for `main`. Tests pass fakes; the defaults are the real thing. */
+export interface MainDeps {
+  fetch: Fetch;
+  env: Record<string, string | undefined>;
+  /** Milliseconds since the epoch. */
+  now: () => number;
+  readFile: (path: string, encoding: "utf8") => Promise<string>;
+  writeFile: (path: string, data: string) => Promise<void>;
+}
+
+// Plain references, not wrappers: wrappers would be functions no test can run.
+const realDeps: MainDeps = { fetch, env: process.env, now: Date.now, readFile, writeFile };
+
+const HISTORY_PATH = "out/stats.json";
+
+function requireEnv(env: MainDeps["env"], name: string): string {
+  const value = env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+/** Writes both cards and appends 1 entry to the history. Writes nothing if any step fails. */
+export async function main(deps: MainDeps = realDeps): Promise<void> {
+  const token = requireEnv(deps.env, "STATS_TOKEN");
+  const hashKey = requireEnv(deps.env, "STATS_HASH_KEY");
+  const history: unknown = JSON.parse(await deps.readFile(HISTORY_PATH, "utf8"));
+  if (!Array.isArray(history)) throw new Error(`${HISTORY_PATH} is not a JSON array`);
+
+  const now = new Date(deps.now());
+  const data = await fetchData(token, deps.fetch, now);
+  checkAccess(data.years);
+  const summary = summarize(data.years);
+  const card: Card = {
+    prsOpened: data.prsOpened,
+    prsMerged: data.prsMerged,
+    mergeRate: mergeRate(data.prsMerged, data.prsClosed),
+    ...summary,
+    updatedAt: now.toISOString(),
+  };
+  const entry = {
+    ...card,
+    years: data.years.map(({ year, commits, reviews, restricted, repositoryIds }) => ({
+      year,
+      commits,
+      reviews,
+      restricted,
+      repositories: [...new Set(repositoryIds)].map((id) => repoKey(hashKey, id)).toSorted(),
+    })),
+  };
+
+  await deps.writeFile("out/stats-light.svg", render(card, "light"));
+  await deps.writeFile("out/stats-dark.svg", render(card, "dark"));
+  await deps.writeFile(HISTORY_PATH, `${JSON.stringify([...history, entry], null, 2)}\n`);
 }

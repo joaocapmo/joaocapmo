@@ -3,6 +3,8 @@ import {
   type Card,
   checkAccess,
   fetchData,
+  main,
+  type MainDeps,
   mergeRate,
   render,
   repoKey,
@@ -347,5 +349,111 @@ describe("fetchData", () => {
     expect(await errorOf(fetchData("token", fakeGitHub(ids), now))).toContain(
       "GitHub API returned 100 repositories for 2026",
     );
+  });
+});
+
+/** In-memory files plus fake GitHub, clock and env for `main`. */
+const fakeDeps = (files: Record<string, string>, env: Record<string, string> = {}) => {
+  const written = new Map<string, string>();
+  const deps: MainDeps = {
+    fetch: fakeGitHub(),
+    env: { STATS_TOKEN: "token", STATS_HASH_KEY: "test-key", ...env },
+    now: () => Date.parse("2026-12-24T06:17:00Z"),
+    readFile: async (path) => {
+      const content = files[path];
+      if (content === undefined) throw new Error(`ENOENT: ${path}`);
+      return content;
+    },
+    writeFile: async (path, data) => {
+      written.set(path, data);
+    },
+  };
+  return { deps, written };
+};
+
+describe("main", () => {
+  const previous = { updatedAt: "2026-12-23T06:17:00Z" };
+
+  it("writes both cards and appends 1 history entry", async () => {
+    const { deps, written } = fakeDeps({ "out/stats.json": JSON.stringify([previous]) });
+    await main(deps);
+
+    expect([...written.keys()].toSorted()).toEqual([
+      "out/stats-dark.svg",
+      "out/stats-light.svg",
+      "out/stats.json",
+    ]);
+    expect(written.get("out/stats-light.svg")).toContain("Updated 24 December 2026");
+    expect(written.get("out/stats-dark.svg")).toContain("#0d1117");
+
+    const history: unknown = JSON.parse(written.get("out/stats.json") ?? "");
+    expect(history).toEqual([
+      previous,
+      {
+        prsOpened: 10,
+        prsMerged: 8,
+        mergeRate: 8 / 9,
+        reviews: 14,
+        commits: 7,
+        repositories: 2,
+        streak: { current: 2, longest: 2 },
+        updatedAt: "2026-12-24T06:17:00.000Z",
+        years: [
+          {
+            year: 2025,
+            commits: 3,
+            reviews: 6,
+            restricted: 0,
+            repositories: [repoKey("test-key", "R_a")],
+          },
+          {
+            year: 2026,
+            commits: 4,
+            reviews: 8,
+            restricted: 0,
+            repositories: [repoKey("test-key", "R_a"), repoKey("test-key", "R_b")].toSorted(),
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("never writes repository IDs to the history", async () => {
+    const { deps, written } = fakeDeps({ "out/stats.json": "[]" });
+    await main(deps);
+    expect(written.get("out/stats.json")).not.toMatch(/R_a|R_b/);
+  });
+
+  it.each([
+    ["the token is missing", { STATS_TOKEN: "" }, "STATS_TOKEN is not set"],
+    ["the hash key is missing", { STATS_HASH_KEY: "" }, "STATS_HASH_KEY is not set"],
+  ])("fails without writing when %s", async (_name, env, message) => {
+    const { deps, written } = fakeDeps({ "out/stats.json": "[]" }, env);
+    await expect(main(deps)).rejects.toThrow(message);
+    expect(written.size).toBe(0);
+  });
+
+  it.each([
+    ["missing", {}, "ENOENT"],
+    ["not a JSON array", { "out/stats.json": "{}" }, "out/stats.json is not a JSON array"],
+  ])("fails without writing when the history is %s", async (_name, files, message) => {
+    const { deps, written } = fakeDeps(files);
+    await expect(main(deps)).rejects.toThrow(message);
+    expect(written.size).toBe(0);
+  });
+
+  it("fails without writing when the token cannot read all private contributions", async () => {
+    const { deps, written } = fakeDeps({ "out/stats.json": "[]" });
+    deps.fetch = vi.fn<Fetch>(async (url, init) => {
+      const response = await fakeGitHub()(url, init);
+      const body: unknown = await response.json();
+      const text = JSON.stringify(body).replace(
+        '"restrictedContributionsCount":0',
+        '"restrictedContributionsCount":1',
+      );
+      return new Response(text, { status: 200 });
+    });
+    await expect(main(deps)).rejects.toThrow("Token cannot read all private contributions");
+    expect(written.size).toBe(0);
   });
 });
