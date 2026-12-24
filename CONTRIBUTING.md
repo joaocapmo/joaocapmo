@@ -34,47 +34,24 @@ npm test
 
 `.github/workflows/actions.lock` records the exact commit of every action. After you add a workflow or change any `uses:` line, run `gh actions-lock` and commit the result. CI fails if the lockfile is out of date. Dependabot updates the lockfile in its own pull requests.
 
-## Create the `output` branch
+## Replace the token
 
-The stats workflow reads `stats.json` from the `output` branch. Each run fails if a total is lower than in the last entry, so the history must start with totals you checked by hand. Otherwise a first run with a weak token would set a low baseline.
+The stats workflow reads `STATS_TOKEN` from the `stats` environment. Replace it before it expires, or when a run fails with "went down since the last run".
 
-1. Get the all-time totals with the `STATS_TOKEN` token. `read -rs` keeps the token out of your shell history.
-
-   ```sh
-   read -rs GH_TOKEN && export GH_TOKEN
-   Q='query($f:DateTime!,$t:DateTime!){viewer{contributionsCollection(from:$f,to:$t){
-     pullRequests:totalPullRequestContributions
-     reviews:totalPullRequestReviewContributions
-     commits:totalCommitContributions}}}'
-   YEARS=$(gh api graphql -f query='{viewer{contributionsCollection{contributionYears}}}' \
-     --jq '.data.viewer.contributionsCollection.contributionYears[]')
-   for y in $YEARS; do
-     gh api graphql -F f="$y-01-01T00:00:00Z" -F t="$y-12-31T23:59:59Z" -f query="$Q" \
-       --jq '.data.viewer.contributionsCollection'
-   done | jq -s '[{
-     pullRequests: (map(.pullRequests) | add),
-     reviews: (map(.reviews) | add),
-     commits: (map(.commits) | add)
-   }]' > /tmp/stats-seed.json
-   unset GH_TOKEN Q YEARS
-   cat /tmp/stats-seed.json
-   ```
-
-2. Compare the totals with your profile's contribution graph. Every number must include your private work.
-3. Create the branch with that file as the first entry:
+1. Create a classic personal access token with only the `read:user` scope.
+2. Authorise it for Capmo's single sign-on. Without this, the token sees only public work and the next run fails.
+3. Store it:
 
    ```sh
-   git switch --orphan output
-   cp /tmp/stats-seed.json stats.json
-   git add stats.json
-   git commit --message "chore: start the stats history"
-   git push --set-upstream origin output
-   git switch main
+   gh secret set STATS_TOKEN --env stats
    ```
+
+4. Run the stats workflow to check it: `gh workflow run stats.yml`.
 
 ## Commits, branches and pull requests
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat: add weekday streak`.
 - Branch names: `<type>-<author>-<description>`, for example `feat-joaocapmo-weekday-streak`.
 - Keep pull requests small: 1 behaviour or 1 concern each.
-- `main` requires a pull request, linear history and signed commits.
+- `main` requires a pull request with 1 approval, a passing `check` job from CI, a squash merge, linear history and signed commits. Repository admins can bypass these rules.
+- `output` blocks deletion and force pushes. Only the stats workflow pushes to it.

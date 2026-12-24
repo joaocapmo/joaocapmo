@@ -321,7 +321,7 @@ export function requireEnv(env: MainDeps["env"], name: string): string {
   return value;
 }
 
-/** Writes both cards and appends 1 entry to the history. Writes nothing if any step fails. */
+/** Writes both cards and appends 1 entry to the history. Writes nothing if fetching or a check fails. */
 export async function main(deps: MainDeps = realDeps): Promise<void> {
   await obfuscateErrors(() => update(deps));
 }
