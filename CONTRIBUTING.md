@@ -34,11 +34,25 @@ npm test
 
 `.github/workflows/actions.lock` records the exact commit of every action. After you add a workflow or change any `uses:` line, run `gh actions-lock` and commit the result. CI fails if the lockfile is out of date. Dependabot updates the lockfile in its own pull requests.
 
-## Identify a repository in `stats.json`
+## Create the `output` branch
 
-`stats.json` stores each repository as a 12-character key, not a name. To match keys to names, run this locally with the hash key:
+The stats workflow reads `stats.json` from the `output` branch and fails if the branch is missing. Create the branch once, with an empty history:
 
 ```sh
+git switch --orphan output
+echo '[]' > stats.json
+git add stats.json
+git commit --message "chore: start the stats history"
+git push --set-upstream origin output
+git switch main
+```
+
+## Identify a repository in `stats.json`
+
+`stats.json` stores each repository as a 12-character key, not a name. To match keys to names, run this locally with the hash key. `read -rs` keeps the key out of your shell history.
+
+```sh
+read -rs STATS_HASH_KEY && export STATS_HASH_KEY
 gh api graphql --paginate -f query='
   query($endCursor: String) {
     viewer {
