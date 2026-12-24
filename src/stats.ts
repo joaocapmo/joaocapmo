@@ -174,3 +174,145 @@ export function render(card: Card, theme: Theme): string {
     `</svg>\n`
   );
 }
+
+export type Fetch = typeof fetch;
+
+export interface FetchedData {
+  prsOpened: number;
+  prsMerged: number;
+  /** Closed without being merged. */
+  prsClosed: number;
+  years: YearData[];
+}
+
+const OVERVIEW_QUERY = `query {
+  viewer {
+    opened: pullRequests { totalCount }
+    merged: pullRequests(states: MERGED) { totalCount }
+    closed: pullRequests(states: CLOSED) { totalCount }
+    contributionsCollection { contributionYears }
+  }
+}`;
+
+// Selects repository IDs only: names of private repositories must never reach this process.
+const YEAR_QUERY = `query ($from: DateTime!, $to: DateTime!) {
+  viewer {
+    contributionsCollection(from: $from, to: $to) {
+      totalCommitContributions
+      totalPullRequestReviewContributions
+      restrictedContributionsCount
+      commitContributionsByRepository(maxRepositories: 100) { repository { id } }
+      pullRequestContributionsByRepository(maxRepositories: 100) { repository { id } }
+      pullRequestReviewContributionsByRepository(maxRepositories: 100) { repository { id } }
+      issueContributionsByRepository(maxRepositories: 100) { repository { id } }
+      contributionCalendar { weeks { contributionDays { date contributionCount } } }
+    }
+  }
+}`;
+
+const shapeError = () => new Error("GitHub API response has an unexpected shape");
+
+/** Walks `path` into an untyped value, so a changed API fails loudly instead of producing wrong numbers. */
+function at(value: unknown, ...path: string[]): unknown {
+  return path.reduce<unknown>((current, key) => {
+    if (typeof current !== "object" || current === null || !(key in current)) throw shapeError();
+    return Reflect.get(current, key);
+  }, value);
+}
+
+function numberAt(value: unknown, ...path: string[]): number {
+  const found = at(value, ...path);
+  if (typeof found !== "number") throw shapeError();
+  return found;
+}
+
+function stringAt(value: unknown, ...path: string[]): string {
+  const found = at(value, ...path);
+  if (typeof found !== "string") throw shapeError();
+  return found;
+}
+
+function arrayAt(value: unknown, ...path: string[]): unknown[] {
+  const found = at(value, ...path);
+  if (!Array.isArray(found)) throw shapeError();
+  return found;
+}
+
+/** Errors carry only the HTTP status or GraphQL error types: messages and paths can name private repositories. */
+async function graphql(
+  fetchFn: Fetch,
+  token: string,
+  query: string,
+  variables?: object,
+): Promise<unknown> {
+  const response = await fetchFn("https://api.github.com/graphql", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "user-agent": "joaocapmo-stats",
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+  if (!response.ok) throw new Error(`GitHub API request failed: HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  const errors =
+    typeof body === "object" && body !== null ? Reflect.get(body, "errors") : undefined;
+  if (Array.isArray(errors)) {
+    const types = errors.map((error: unknown) => {
+      const type =
+        typeof error === "object" && error !== null ? Reflect.get(error, "type") : undefined;
+      return typeof type === "string" ? type : "UNTYPED";
+    });
+    throw new Error(`GitHub API returned errors: ${types.join(", ")}`);
+  }
+  return at(body, "data", "viewer");
+}
+
+const BY_REPOSITORY = [
+  "commitContributionsByRepository",
+  "pullRequestContributionsByRepository",
+  "pullRequestReviewContributionsByRepository",
+  "issueContributionsByRepository",
+];
+
+function parseYear(year: number, collection: unknown): YearData {
+  return {
+    year,
+    commits: numberAt(collection, "totalCommitContributions"),
+    reviews: numberAt(collection, "totalPullRequestReviewContributions"),
+    restricted: numberAt(collection, "restrictedContributionsCount"),
+    repositoryIds: BY_REPOSITORY.flatMap((field) =>
+      arrayAt(collection, field).map((entry) => stringAt(entry, "repository", "id")),
+    ),
+    days: arrayAt(collection, "contributionCalendar", "weeks").flatMap((week) =>
+      arrayAt(week, "contributionDays").map((day) => ({
+        date: stringAt(day, "date"),
+        contributionCount: numberAt(day, "contributionCount"),
+      })),
+    ),
+  };
+}
+
+export async function fetchData(token: string, fetchFn: Fetch, now: Date): Promise<FetchedData> {
+  const viewer = await graphql(fetchFn, token, OVERVIEW_QUERY);
+  const yearNumbers = arrayAt(viewer, "contributionsCollection", "contributionYears")
+    .map((year) => numberAt({ year }, "year"))
+    .toSorted((a, b) => a - b);
+  const years: YearData[] = [];
+  for (const year of yearNumbers) {
+    const end = new Date(Date.UTC(year + 1, 0, 1) - 1);
+    const variables = {
+      from: new Date(Date.UTC(year, 0, 1)).toISOString(),
+      to: (end < now ? end : now).toISOString(),
+    };
+    const yearViewer = await graphql(fetchFn, token, YEAR_QUERY, variables);
+    years.push(parseYear(year, at(yearViewer, "contributionsCollection")));
+  }
+  return {
+    prsOpened: numberAt(viewer, "opened", "totalCount"),
+    prsMerged: numberAt(viewer, "merged", "totalCount"),
+    prsClosed: numberAt(viewer, "closed", "totalCount"),
+    years,
+  };
+}

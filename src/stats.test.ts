@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type Card,
   checkAccess,
+  fetchData,
   mergeRate,
   render,
   repoKey,
   streaks,
   summarize,
+  type Fetch,
   type YearData,
 } from "./stats.ts";
 
@@ -184,5 +186,152 @@ describe("render", () => {
   it("uses a dark background for the dark theme", () => {
     expect(render(card, "light")).toContain('fill="#ffffff"');
     expect(render(card, "dark")).toContain('fill="#0d1117"');
+  });
+});
+
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/** Reads `variables` from a GraphQL request without trusting its shape. */
+const variablesOf = (init?: RequestInit): unknown => {
+  const parsed: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+  return typeof parsed === "object" && parsed !== null
+    ? Reflect.get(parsed, "variables")
+    : undefined;
+};
+
+const repo = (id: unknown) => ({ repository: { id } });
+
+const yearCollection = (
+  commits: number,
+  ids: unknown[],
+  days: { date: string; contributionCount: number }[],
+) => ({
+  totalCommitContributions: commits,
+  totalPullRequestReviewContributions: commits * 2,
+  restrictedContributionsCount: 0,
+  commitContributionsByRepository: ids.map(repo),
+  pullRequestContributionsByRepository: [],
+  pullRequestReviewContributionsByRepository: ids.slice(0, 1).map(repo),
+  issueContributionsByRepository: [],
+  contributionCalendar: { weeks: [{ contributionDays: days }] },
+});
+
+const overview = (contributionYears: unknown) => ({
+  data: {
+    viewer: {
+      opened: { totalCount: 10 },
+      merged: { totalCount: 8 },
+      closed: { totalCount: 1 },
+      contributionsCollection: { contributionYears },
+    },
+  },
+});
+
+/** Fake GitHub GraphQL endpoint: answers the overview query and 1 query per year. */
+const fakeGitHub = (repositoryIds2026: unknown[] = ["R_a", "R_b"]) =>
+  vi.fn<Fetch>(async (_url, init) => {
+    const variables = variablesOf(init);
+    if (variables === undefined) return jsonResponse(overview([2026, 2025]));
+    const from: unknown =
+      typeof variables === "object" && variables !== null ? Reflect.get(variables, "from") : "";
+    const collection = String(from).startsWith("2025")
+      ? yearCollection(3, ["R_a"], [day("2025-12-31", 1)])
+      : yearCollection(4, repositoryIds2026, [day("2026-01-01", 2)]);
+    return jsonResponse({ data: { viewer: { contributionsCollection: collection } } });
+  });
+
+const errorOf = async (promise: Promise<unknown>) =>
+  String(await promise.catch((caught: unknown) => caught));
+
+describe("fetchData", () => {
+  const now = new Date("2026-12-24T06:17:00Z");
+
+  it("collects PR counts and per-year data", async () => {
+    const data = await fetchData("token", fakeGitHub(), now);
+    expect(data).toEqual({
+      prsOpened: 10,
+      prsMerged: 8,
+      prsClosed: 1,
+      years: [
+        {
+          year: 2025,
+          commits: 3,
+          reviews: 6,
+          restricted: 0,
+          repositoryIds: ["R_a", "R_a"],
+          days: [day("2025-12-31", 1)],
+        },
+        {
+          year: 2026,
+          commits: 4,
+          reviews: 8,
+          restricted: 0,
+          repositoryIds: ["R_a", "R_b", "R_a"],
+          days: [day("2026-01-01", 2)],
+        },
+      ],
+    });
+  });
+
+  it("sends the token and limits each year query to 1 year, ending the current year now", async () => {
+    const fetchFake = fakeGitHub();
+    await fetchData("secret-token", fetchFake, now);
+    const calls = fetchFake.mock.calls.map(([url, init]) => ({
+      url,
+      auth: new Headers(init?.headers).get("authorization"),
+      variables: variablesOf(init),
+    }));
+    expect(calls).toEqual([
+      { url: "https://api.github.com/graphql", auth: "Bearer secret-token", variables: undefined },
+      {
+        url: "https://api.github.com/graphql",
+        auth: "Bearer secret-token",
+        variables: { from: "2025-01-01T00:00:00.000Z", to: "2025-12-31T23:59:59.999Z" },
+      },
+      {
+        url: "https://api.github.com/graphql",
+        auth: "Bearer secret-token",
+        variables: { from: "2026-01-01T00:00:00.000Z", to: "2026-12-24T06:17:00.000Z" },
+      },
+    ]);
+  });
+
+  it("reports an HTTP error by status only", async () => {
+    const fetchFake = vi.fn<Fetch>(async () =>
+      jsonResponse({ message: "secret-org/private-repo" }, 401),
+    );
+    const error = await errorOf(fetchData("token", fetchFake, now));
+    expect(error).toContain("HTTP 401");
+    expect(error).not.toContain("private-repo");
+  });
+
+  it("reports GraphQL errors by type only", async () => {
+    const fetchFake = vi.fn<Fetch>(async () =>
+      jsonResponse({
+        errors: [
+          { type: "FORBIDDEN", message: "secret-org/private-repo", path: ["secret-org"] },
+          { message: "x" },
+          "x",
+        ],
+      }),
+    );
+    const error = await errorOf(fetchData("token", fetchFake, now));
+    expect(error).toContain("GitHub API returned errors: FORBIDDEN, UNTYPED, UNTYPED");
+    expect(error).not.toContain("secret-org");
+  });
+
+  it.each([
+    ["a non-object body", null],
+    ["a body without data", {}],
+    ["years that are not a list", overview("2026")],
+    ["a year that is not a number", overview(["2026"])],
+  ])("rejects %s", async (_name, body) => {
+    const fetchFake = vi.fn<Fetch>(async () => jsonResponse(body));
+    expect(await errorOf(fetchData("token", fetchFake, now))).toContain("unexpected shape");
+  });
+
+  it("rejects a repository ID that is not a string", async () => {
+    expect(await errorOf(fetchData("token", fakeGitHub([42]), now))).toContain("unexpected shape");
   });
 });
