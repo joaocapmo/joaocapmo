@@ -1,5 +1,5 @@
 import { text } from "node:stream/consumers";
-import { repoKey, requireEnv } from "./stats.ts";
+import { obfuscateErrors, repoKey, requireEnv } from "./stats.ts";
 
 /** I/O for `repoKeyCli`. Tests pass fakes; the defaults are the real thing. */
 export interface RepoKeyDeps {
@@ -15,6 +15,10 @@ const realDeps: RepoKeyDeps = { stdin: process.stdin, stdout: process.stdout, en
  * `stats.json` to repositories. Run locally only: the output contains private repository names.
  */
 export async function repoKeyCli(deps: RepoKeyDeps = realDeps): Promise<void> {
+  await obfuscateErrors(() => printKeys(deps));
+}
+
+async function printKeys(deps: RepoKeyDeps): Promise<void> {
   const hashKey = requireEnv(deps.env, "STATS_HASH_KEY");
   for (const line of (await text(deps.stdin)).split("\n")) {
     const [id, ...name] = line.trim().split(/\s+/);

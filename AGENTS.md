@@ -27,5 +27,6 @@ Run all 4 checks before you report a change as done.
 The repository and its Actions logs are public. Most of the data comes from private Capmo repositories.
 
 - Never write repository names or plain repository IDs to any output, log or error.
-- Error messages carry fixed text plus the HTTP status or GraphQL error `type`. Never include a response body, error `message` or `path`.
+- Throw only `PublicError`, with fixed text plus at most an HTTP status, a GraphQL error `type`, a year or a file path under `out/`. Never include a response body, error `message` or `path`.
+- Wrap every entry point in `obfuscateErrors`. It replaces any other error with a generic message and drops the original, including its `cause`.
 - Never print or commit tokens or the hash key.

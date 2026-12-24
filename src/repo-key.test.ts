@@ -33,4 +33,18 @@ describe("repoKeyCli", () => {
   it("fails when the hash key is missing", async () => {
     await expect(run("R_a capmo/alpha", {})).rejects.toThrow("STATS_HASH_KEY is not set");
   });
+
+  it("replaces an unexpected error with a generic one", async () => {
+    const error: unknown = await repoKeyCli({
+      stdin: Readable.from(["R_a capmo/alpha"]),
+      stdout: {
+        write: () => {
+          throw new Error("EPIPE capmo/alpha");
+        },
+      },
+      env: { STATS_HASH_KEY: "test-key" },
+    }).catch((caught: unknown) => caught);
+    expect(String(error)).toContain("Unexpected error");
+    expect(String(error)).not.toContain("capmo/alpha");
+  });
 });

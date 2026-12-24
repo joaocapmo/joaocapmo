@@ -1,6 +1,29 @@
 import { createHmac } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 
+/**
+ * An error whose message is fixed text and safe to print in public logs.
+ * Every other error is replaced at the entry points, because its message can contain private data.
+ */
+export class PublicError extends Error {
+  override name = "PublicError";
+}
+
+const UNEXPECTED = "Unexpected error. Details are hidden to protect private data.";
+
+export function publicMessage(error: unknown): string {
+  return error instanceof PublicError ? error.message : UNEXPECTED;
+}
+
+/** Runs an entry point so that only `PublicError` messages can reach the output. The original error is dropped. */
+export async function obfuscateErrors(task: () => Promise<void>): Promise<void> {
+  try {
+    await task();
+  } catch (error: unknown) {
+    throw new PublicError(publicMessage(error));
+  }
+}
+
 /** Share of finished PRs that were merged. Open PRs are not counted. */
 export function mergeRate(merged: number, closedUnmerged: number): number {
   const finished = merged + closedUnmerged;
@@ -88,7 +111,7 @@ export function checkAccess(
 ): void {
   for (const { year, restricted } of years) {
     if (restricted > (baseline[year] ?? 0)) {
-      throw new Error(`Token cannot read all private contributions for ${year}`);
+      throw new PublicError(`Token cannot read all private contributions for ${year}`);
     }
   }
 }
@@ -211,7 +234,7 @@ const YEAR_QUERY = `query ($from: DateTime!, $to: DateTime!) {
   }
 }`;
 
-const shapeError = () => new Error("GitHub API response has an unexpected shape");
+const shapeError = () => new PublicError("GitHub API response has an unexpected shape");
 
 /** Walks `path` into an untyped value, so a changed API fails loudly instead of producing wrong numbers. */
 function at(value: unknown, ...path: string[]): unknown {
@@ -254,8 +277,10 @@ async function graphql(
       "user-agent": "joaocapmo-stats",
     },
     body: JSON.stringify({ query, variables }),
+  }).catch(() => {
+    throw new PublicError("GitHub API request failed: network error");
   });
-  if (!response.ok) throw new Error(`GitHub API request failed: HTTP ${response.status}`);
+  if (!response.ok) throw new PublicError(`GitHub API request failed: HTTP ${response.status}`);
   // A JSON parse error quotes part of the body, so replace it with fixed text.
   const body: unknown = await response.json().catch(() => {
     throw shapeError();
@@ -266,9 +291,10 @@ async function graphql(
     const types = errors.map((error: unknown) => {
       const type =
         typeof error === "object" && error !== null ? Reflect.get(error, "type") : undefined;
-      return typeof type === "string" ? type : "UNTYPED";
+      // GitHub error types are fixed codes such as FORBIDDEN; anything else could carry private text.
+      return typeof type === "string" && /^[A-Z_]+$/.test(type) ? type : "UNTYPED";
     });
-    throw new Error(`GitHub API returned errors: ${types.join(", ")}`);
+    throw new PublicError(`GitHub API returned errors: ${types.join(", ")}`);
   }
   return at(body, "data", "viewer");
 }
@@ -293,7 +319,7 @@ function parseYear(year: number, collection: unknown): YearData {
       const entries = arrayAt(collection, field);
       // A full list can be cut off, so the repository count would be too low.
       if (entries.length >= MAX_REPOSITORIES) {
-        throw new Error(`GitHub API returned ${MAX_REPOSITORIES} repositories for ${year}`);
+        throw new PublicError(`GitHub API returned ${MAX_REPOSITORIES} repositories for ${year}`);
       }
       return entries.map((entry) => stringAt(entry, "repository", "id"));
     }),
@@ -346,16 +372,28 @@ const HISTORY_PATH = "out/stats.json";
 
 export function requireEnv(env: MainDeps["env"], name: string): string {
   const value = env[name];
-  if (!value) throw new Error(`${name} is not set`);
+  if (!value) throw new PublicError(`${name} is not set`);
   return value;
 }
 
 /** Writes both cards and appends 1 entry to the history. Writes nothing if any step fails. */
 export async function main(deps: MainDeps = realDeps): Promise<void> {
+  await obfuscateErrors(() => update(deps));
+}
+
+async function update(deps: MainDeps): Promise<void> {
   const token = requireEnv(deps.env, "STATS_TOKEN");
   const hashKey = requireEnv(deps.env, "STATS_HASH_KEY");
-  const history: unknown = JSON.parse(await deps.readFile(HISTORY_PATH, "utf8"));
-  if (!Array.isArray(history)) throw new Error(`${HISTORY_PATH} is not a JSON array`);
+  const text = await deps.readFile(HISTORY_PATH, "utf8").catch(() => {
+    throw new PublicError(`${HISTORY_PATH} cannot be read`);
+  });
+  let history: unknown;
+  try {
+    history = JSON.parse(text);
+  } catch {
+    throw new PublicError(`${HISTORY_PATH} is not valid JSON`);
+  }
+  if (!Array.isArray(history)) throw new PublicError(`${HISTORY_PATH} is not a JSON array`);
 
   const now = new Date(deps.now());
   const data = await fetchData(token, deps.fetch, now);
