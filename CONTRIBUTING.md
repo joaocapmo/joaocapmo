@@ -34,6 +34,25 @@ npm test
 
 `.github/workflows/actions.lock` records the exact commit of every action. After you add a workflow or change any `uses:` line, run `gh actions-lock` and commit the result. CI fails if the lockfile is out of date. Dependabot updates the lockfile in its own pull requests.
 
+## Identify a repository in `stats.json`
+
+`stats.json` stores each repository as a 12-character key, not a name. To match keys to names, run this locally with the hash key:
+
+```sh
+gh api graphql --paginate -f query='
+  query($endCursor: String) {
+    viewer {
+      repositories(first: 100, after: $endCursor, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id nameWithOwner }
+      }
+    }
+  }' --jq '.data.viewer.repositories.nodes[] | "\(.id) \(.nameWithOwner)"' \
+  | STATS_HASH_KEY=<key> npm run -s repo-key
+```
+
+The output contains private repository names. Keep it on your machine.
+
 ## Commits, branches and pull requests
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat: add weekday streak`.

@@ -344,7 +344,7 @@ const realDeps: MainDeps = { fetch, env: process.env, now: Date.now, readFile, w
 
 const HISTORY_PATH = "out/stats.json";
 
-function requireEnv(env: MainDeps["env"], name: string): string {
+export function requireEnv(env: MainDeps["env"], name: string): string {
   const value = env[name];
   if (!value) throw new Error(`${name} is not set`);
   return value;
