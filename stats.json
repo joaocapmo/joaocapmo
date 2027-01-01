@@ -111,5 +111,29 @@
         "pullRequests": 216
       }
     ]
+  },
+  {
+    "pullRequests": 216,
+    "reviews": 180,
+    "commits": 338,
+    "streak": {
+      "current": 0,
+      "longest": 12
+    },
+    "updatedAt": "2027-01-01T14:53:20.074Z",
+    "years": [
+      {
+        "year": 2026,
+        "commits": 338,
+        "reviews": 180,
+        "pullRequests": 216
+      },
+      {
+        "year": 2027,
+        "commits": 0,
+        "reviews": 0,
+        "pullRequests": 0
+      }
+    ]
   }
 ]
